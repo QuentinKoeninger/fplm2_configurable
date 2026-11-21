@@ -1,30 +1,43 @@
 // Computes the logarithm approximation for a 4-bit floating point value
-
 module proposed_lm(
-    input logic [3:0] ma, mb,    // Input mantissa (no leading 1)
-    input logic [2:0] Ea, Eb,
-    input logic [1:0] Ecin,
-    input logic Lcin,
-    input logic [4:0] Ebias,
+    input logic [3:0] ma, mb,   // Input mantissa (excluding implicit 1)
+    input logic [2:0] Ea, Eb,   // Input Exponent (no bias subtraction)
+    input logic [1:0] Ecin,     // Carry In for the Exponent
+    input logic Lcin,           // Carry in for the Log Addition
+    input logic [4:0] Ebias,    // Exponent Bias (Determined outside the module)
 
-    output logic [3:0] mp,      //
-    output logic [2:0] Ep, 
-    output logic [1:0] Ecout,
-    output logic Lcout
+    output logic [3:0] mp,      // Output mantissa (excluding implicit 1)
+    output logic [2:0] Ep,      // Output Exponent
+    output logic [1:0] Ecout,   // Exponent Carry Out (two bits due to potential overflow cases)
+    output logic Lcout          // Log Addition Carry out
 );
+    // Log of mantissa intermediaries
     logic [3:0] La, Lb, lp;
 
+    // Taking the logarithm of the input mantissa
     log_approx_4bit log_approx_a(.m(ma), .l(La));
     log_approx_4bit log_approx_b(.m(mb), .l(Lb));
 
+    // Addition of the log-mantissa
     assign {Lcout, lp} = {1'b0, La} + {1'b0, Lb} + {4'b0, Lcin};
 
+    // Addition of the exponent
     assign {Ecout, Ep} = {2'b0, Ea} + {2'b0, Eb} + {3'b0, Ecin} + Ebias;
 
+    // Anti-log approximation of the input
     anti_log_approx_4bit anti_log_approx(.s(lp), .p(mp));
 endmodule
 
 // Module supports 1 24' cfloat, 1 16' bfloat, 1 16' float, or 3 8' cfloat operation(s) per input
+// Input/Output Configuration
+// - mode = 11:     {1 sign bit, 9 exponent bits, 12 mantissa bits, 2 extra/don't care bits}
+//      - Supports one operation per input set, custom 24 bit operation
+// - mode = 10:     {1 sign bit, 8 exponent bits, 7 mantissa bits, 8 extra/don't care bits}
+//      - Supports one operation per input set, 16 bit Brain Float operation
+// - mode = 01:     {1 sign bit, 5 exponent bits, 10 mantissa bits, 8 extra/don't care bits}
+//      - Supports one operation per input set, 16 bit half precision operation
+// - mode = 00:     {1 sign bit, 3 exponent bits, 4 mantissa bits, 1 sign bit, 3 exponent bits, 4 mantissa bits, 1 sign bit, 3 exponent bits, 4 mantissa bits}
+//      - Supports three operations per input set, custom 8 bit operation
 module proposed_lm_conf_16(
     input [23:0] a, b,  // Two input number(s)s
     input [1:0] mode,   // Determines the mode of operation (8' float 00, 16' float 01, 16b' float 10, 24' float, 11)
@@ -33,7 +46,7 @@ module proposed_lm_conf_16(
 
     // Un-packed inputs
     logic [3:0] ma [2:0]; 
-    logic [3:0] mb [2:0];    // Input mantissa (no leading 1)
+    logic [3:0] mb [2:0];
     logic       Lcin [2:0];
     logic [2:0] Ea [2:0]; 
     logic [2:0] Eb [2:0];
@@ -41,7 +54,7 @@ module proposed_lm_conf_16(
     logic [4:0] Ebias [2:0];
 
     // Un-packed outputs
-    logic [3:0] mp [2:0];      //
+    logic [3:0] mp [2:0];
     logic       Lcout [2:0];
     logic [2:0] Ep [2:0];
     logic [1:0] Ecout [2:0];
@@ -80,8 +93,10 @@ module proposed_lm_conf_16(
     assign Ebias[1] = mode[1] ? 5'b00000 : (mode[0] ? 5'b00010 : 5'b11101);
     assign Ebias[0] = mode[1] ? (mode[0] ? 5'b00001 : 5'b00010) : (mode[0] ? 5'b00000 : 5'b11101); 
 
+    // Logarithm multiplication operation
     proposed_lm lm [2:0] (.ma, .mb, .Ea, .Eb, .Ecin, .Lcin, .Ebias, .mp, .Ep, .Ecout, .Lcout);
 
+    // Product Assignment based on mode
     assign p = mode[1] ? (mode[0] ? {(a[23] ^ b[23]), Ep[2], Ep[1], Ep[0], mp[2], mp[1], mp[0], 2'b0} : 
                                 {(a[23] ^ b[23]), Ep[2], Ep[1], Ep[0][2:1], mp[2], mp[1][3:1], 8'b0}) :
                         (mode[0] ? {(a[23] ^ b[23]), Ep[2], Ep[1][2:1], mp[2], mp[1], mp[0][3:2], 8'b0} :

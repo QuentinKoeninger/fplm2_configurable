@@ -27,8 +27,17 @@ module fplm2(
 endmodule
 
 // I think this works now ... 11/19
-// It didn't ... 11/20
+// It didn't ... then it did! 11/20
 // Module supports 1 24' cfloat, 1 16' bfloat, 1 16' float, or 3 8' cfloat operation(s) per input
+// Input/Output Configuration
+// - mode = 11:     {1 sign bit, 9 exponent bits, 12 mantissa bits, 2 extra/don't care bits}
+//      - Supports one operation per input set, custom 24 bit operation
+// - mode = 10:     {1 sign bit, 8 exponent bits, 7 mantissa bits, 8 extra/don't care bits}
+//      - Supports one operation per input set, 16 bit Brain Float operation
+// - mode = 01:     {1 sign bit, 5 exponent bits, 10 mantissa bits, 8 extra/don't care bits}
+//      - Supports one operation per input set, 16 bit half precision operation
+// - mode = 00:     {1 sign bit, 3 exponent bits, 4 mantissa bits, 1 sign bit, 3 exponent bits, 4 mantissa bits, 1 sign bit, 3 exponent bits, 4 mantissa bits}
+//      - Supports three operations per input set, custom 8 bit operation
 module fplm2_conf_16(
     input [23:0] a, b,  // Two input number(s)s
     input [1:0] mode,   // Determines the mode of operation (8' float 00, 16' float 01, 16b' float 10, 24' float, 11)
