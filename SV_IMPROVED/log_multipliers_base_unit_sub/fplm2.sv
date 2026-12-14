@@ -3,13 +3,13 @@
 module fplm2(
     input logic [4:0] ma, mb,    // Input mantissa (yes leading 1)
     input logic [2:0] Ea, Eb,
-    input logic Ecin, 
+    input logic [2:0] Ecin, 
     input logic Lcin,
     input logic is_ms_mult,
     input logic ma_1, mb_1,
 
     output logic [3:0] mp,      // Output mantissa (no leading 1)
-    output logic [2:0] Ep,
+    output logic [2:0] Ep_nb,
     output logic Ecout, 
     output logic Lcout
 );
@@ -20,7 +20,7 @@ module fplm2(
 
     assign {Lcout, lp} = {1'b0, La} + {1'b0, Lb} + {4'b0, Lcin};
 
-    assign {Ecout, Ep} = {1'b0, Ea} + {1'b0, Eb} + {2'b0, Ecin};
+    assign {Ecout, Ep_nb} = {1'b0, Ea} + {1'b0, Eb} + {1'b0, Ecin};
 
     anti_log_fplm2_4bit anti_log_approx(.s({Lcout, lp}), .p(mp), .is_ms_mult(is_ms_mult));
 endmodule
@@ -49,8 +49,7 @@ module fplm2_conf_16(
     logic       Lcin [2:0];
     logic [2:0] Ea [2:0]; 
     logic [2:0] Eb [2:0];
-    logic       Ecin [2:0];
-    logic [4:0] Ebias [2:0];
+    logic [2:0] Ecin [2:0];
     logic       is_ms_mult [2:0];
     logic       ma_1 [2:0];
     logic       mb_1 [2:0];
@@ -59,8 +58,15 @@ module fplm2_conf_16(
     logic [3:0] mp [2:0];      //
     logic       Lcout [2:0];
     logic [2:0] Ep_nb [2:0];
-    logic [2:0] Ep [2:0];
+    logic [2:0] Ep8 [2:0];
+    logic [7:0] Ep16b;
+    logic [4:0] Ep16;
+    logic [8:0] Ep22;
     logic       Ecout [2:0];
+    logic       Ep8_cout [2:0];
+    logic       Ep16b_cout;
+    logic       Ep16_cout;
+    logic       Ep22_cout;
     
 
     // Mantissa Inputs
@@ -93,14 +99,9 @@ module fplm2_conf_16(
     assign Eb[0] = mode[1] ? (mode[0] ? b[16:14] : {b[16:15], 1'b0}) : (mode[0] ? 3'b0 : b[6:4]);
 
     // Exponent Carry Inputs    
-    assign Ecin[2] = mode[1] ? Ecout[1] : (mode[0] ? Ecout[1] : {1'b0, Lcout[2]});
-    assign Ecin[1] = mode[1] ? Ecout[0] : (mode[0] ? {Lcout[2], 1'b0} : {1'b0, Lcout[1]});
-    assign Ecin[0] = mode[1] ? (mode[0] ? {1'b0, Lcout[2]} : {Lcout[2], 1'b0}) : (mode[0] ? 2'b0 : {1'b0, Lcout[0]});
-
-    // Exponent Bias Inputs (dependent on mode), already two's complemented
-    assign Ebias[2] = (mode[1] | mode[0]) ? 5'b11100 : 5'b11101;
-    assign Ebias[1] = mode[1] ? 5'b00000 : (mode[0] ? 5'b00010 : 5'b11101);
-    assign Ebias[0] = mode[1] ? (mode[0] ? 5'b00001 : 5'b00010) : (mode[0] ? 5'b00000 : 5'b11101);
+    assign Ecin[2] = mode[1] ? {2'b0, Ecout[1]} : (mode[0] ? {2'b0, Ecout[1]} : {2'b0, Lcout[2]});
+    assign Ecin[1] = mode[1] ? {2'b0, Ecout[0]} : (mode[0] ? {1'b0, Lcout[2], 1'b0} : {2'b0, Lcout[1]});
+    assign Ecin[0] = mode[1] ? (mode[0] ? {2'b0, Lcout[2]} : {1'b0, Lcout[2], 1'b0}) : (mode[0] ? 3'b0 : {2'b0, Lcout[0]});
 
     // FPLM Configurable Inputs
     assign is_ms_mult[2] = 1'b1;
@@ -121,11 +122,19 @@ module fplm2_conf_16(
     assign mb_1[0] = mode[1] ? (mode[0] ? b[13] : b[14]) : 
                     (mode[0] ? b[17] : b[3]);
 
-    fplm2 fplm2_dut [2:0] (.ma, .mb, .Ea, .Eb, .Ecin, .Lcin, .Ebias, .is_ms_mult, .ma_1, .mb_1, .mp, .Ep_nb, .Ecout, .Lcout);
+    fplm2 fplm2_dut [2:0] (.ma, .mb, .Ea, .Eb, .Ecin, .Lcin, .is_ms_mult, .ma_1, .mb_1, .mp, .Ep_nb, .Ecout, .Lcout);
 
-    assign p = mode[1] ? (mode[0] ? {(a[23] ^ b[23]), Ep[2], Ep[1], Ep[0], mp[2], mp[1], mp[0], 2'b0} : 
-                                {(a[23] ^ b[23]), Ep[2], Ep[1], Ep[0][2:1], mp[2], mp[1][3:1], 8'b0}) :
-                        (mode[0] ? {(a[23] ^ b[23]), Ep[2], Ep[1][2:1], mp[2], mp[1], mp[0][3:2], 8'b0} :
-                                {(a[23] ^ b[23]), Ep[2], mp[2], (a[15] ^ b[15]), Ep[1], mp[1], (a[7] ^ b[7]), Ep[0], mp[0]});
+    bias_subtractor #(3) bias_sub_8 [2:0] (.Ep_nb, .Ep_nb_cout(Ecout), .Ep(Ep8), .Ep_cout(Ep8_cout));
+
+    bias_subtractor #(8) bias_sub_16b (.Ep_nb({Ep_nb[2], Ep_nb[1], Ep_nb[0][2:1]}), .Ep_nb_cout(Ecout[2]), .Ep(Ep16b), .Ep_cout(Ep16b_cout));
+
+    bias_subtractor #(5) bias_sub_16 (.Ep_nb({Ep_nb[2], Ep_nb[1][2:1]}), .Ep_nb_cout(Ecout[2]), .Ep(Ep16), .Ep_cout(Ep16_cout));
+    
+    bias_subtractor #(9) bias_sub_22 (.Ep_nb({Ep_nb[2], Ep_nb[1], Ep_nb[0]}), .Ep_nb_cout(Ecout[2]), .Ep(Ep22), .Ep_cout(Ep22_cout));
+
+    assign p = mode[1] ? (mode[0] ? {(a[23] ^ b[23]), Ep22, mp[2], mp[1], mp[0], 2'b0} : 
+                                {(a[23] ^ b[23]), Ep16b, mp[2], mp[1][3:1], 8'b0}) :
+                        (mode[0] ? {(a[23] ^ b[23]), Ep16, mp[2], mp[1], mp[0][3:2], 8'b0} :
+                                {(a[23] ^ b[23]), Ep8[2], mp[2], (a[15] ^ b[15]), Ep8[1], mp[1], (a[7] ^ b[7]), Ep8[0], mp[0]});
 
 endmodule
