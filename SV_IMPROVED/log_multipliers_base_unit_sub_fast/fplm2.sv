@@ -55,7 +55,7 @@ module fplm2_conf_16(
     logic       mb_1 [2:0];
 
     // Un-packed outputs
-    logic [3:0] mp [2:0];      //
+    logic [3:0] mp [2:0];
     logic       Lcout [2:0];
     logic [2:0] Ep_nb [2:0];
     logic [2:0] Ep8 [2:0];
@@ -135,6 +135,7 @@ module fplm2_conf_16(
     assign p = mode[1] ? (mode[0] ? {(a[23] ^ b[23]), Ep22, mp[2], mp[1], mp[0], 2'b0} : 
                                 {(a[23] ^ b[23]), Ep16b, mp[2], mp[1][3:1], 8'b0}) :
                         (mode[0] ? {(a[23] ^ b[23]), Ep16, mp[2], mp[1], mp[0][3:2], 8'b0} :
-                                {(a[23] ^ b[23]), Ep8[2], mp[2], (a[15] ^ b[15]), Ep8[1], mp[1], (a[7] ^ b[7]), Ep8[0], mp[0]});
+                                {(a[23] ^ b[23]), Ep8[2], mp[2], (a[15] ^ b[15]), Ep8[1], 
+                                    mp[1], (a[7] ^ b[7]), Ep8[0], mp[0]});
 
 endmodule
